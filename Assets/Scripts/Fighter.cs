@@ -207,6 +207,9 @@ public class Fighter : MonoBehaviour
     Item realWeapon;
     GameObject droppedWeapon;
     static bool HitCrit;                 // the blow being dealt right now is a critical one
+    static bool HitPierce;               // ...and it ignores armor and block (ultra perk)
+    public int setBonus = -1;            // faction of the full ultra set being worn, -1 if none
+    public float HpMul { get { return setBonus == 0 ? 1.6f : 1f; } }
     public static string EventMsg = "";
     public static float EventMsgT;
     public int[] bossPowers;             // story bosses: their strange powers
@@ -376,7 +379,75 @@ public class Fighter : MonoBehaviour
     {
         if (w.tier == 1) return new Color(0.78f, 0.8f, 0.83f);
         if (w.tier == 2) return new Color(0.96f, 0.86f, 0.42f);
+        if (w.tier >= 4) return Color.Lerp(Db.FactionColor(w.faction), Color.white, 0.3f);
         return Color.Lerp(Db.FactionColor(w.faction), Color.white, 0.5f);
+    }
+
+    // ultra gear glows: the weapon burns with its faction's light, a full set adds an aura
+    void UltraLook()
+    {
+        if (weapon.Ultra && weaponP != null)
+        {
+            Color g = BladeCol(weapon);
+            foreach (var r in weaponP.GetComponentsInChildren<Renderer>())
+                if (!(r is TrailRenderer) && r.name != "rod") r.sharedMaterial = GlowOf(g);
+            var l = new GameObject("ultraLight").AddComponent<Light>();
+            l.transform.SetParent(weaponP, false);
+            l.transform.localPosition = new Vector3(weaponLen * 0.7f, 0f, 0f);
+            l.type = LightType.Point; l.color = g; l.range = 3f; l.intensity = 1.6f;
+        }
+        if (setBonus >= 0)
+        {
+            var aura = new GameObject("setAura").AddComponent<Light>();
+            aura.transform.SetParent(chest, false);
+            aura.type = LightType.Point; aura.color = Db.FactionColor((Faction)setBonus); aura.range = 5f; aura.intensity = 2.2f;
+        }
+    }
+
+    // what an ultra weapon does on top of a landed hit
+    void PerkOnHit(float d, bool crit)
+    {
+        Vector3 tp = target.transform.position;
+        switch (weapon.perk)
+        {
+            case Perk.Burn:
+                target.burnT = Mathf.Max(target.burnT, 3f);
+                target.burnDps = Mathf.Max(target.burnDps, weapon.damage * 0.12f);
+                break;
+            case Perk.Quake:
+                target.stun = Mathf.Max(target.stun, 0.6f);
+                Fx.Dust(new Vector3(tp.x, 0.05f, 0f), 8, 2f);
+                Shake = Mathf.Max(Shake, 0.14f);
+                break;
+            case Perk.Thunder:
+                if (Random.value < 0.3f)
+                {
+                    target.shockT = Mathf.Max(target.shockT, 1.2f);
+                    target.stun = Mathf.Max(target.stun, 1.2f);
+                    Vector3 hit = new Vector3(tp.x, 0.2f, 0f);
+                    Fx.Bolt(hit + new Vector3(0, 14f, 0), hit, new Color(0.7f, 0.9f, 1f), 0.16f, 0.3f);
+                    GameAudio.Sfx("zap");
+                }
+                break;
+            case Perk.Surge:
+                energy = Mathf.Min(100f, energy + 2f * (cur != null ? cur.gain : 8f) + d * 0.16f);
+                break;
+            case Perk.Radiance:
+                if (crit)
+                {
+                    hp = Mathf.Min(maxHp, hp + target.lastDamage * 0.4f);
+                    Fx.Sparks(transform.position + new Vector3(0, 2.2f * scale, 0), new Color(1f, 0.95f, 0.6f), 8, 3f);
+                }
+                break;
+            case Perk.Drain:
+                hp = Mathf.Min(maxHp, hp + target.lastDamage * 0.25f);
+                Fx.Bolt(tp + new Vector3(0, 1.9f, 0), transform.position + new Vector3(0, 1.9f * scale, 0), new Color(0.6f, 0.15f, 0.9f), 0.06f, 0.2f);
+                break;
+            case Perk.Venom:
+                target.poisonDps = target.poisonT > 0f ? Mathf.Min(target.poisonDps + 4f, 28f) : Mathf.Max(target.poisonDps, 7f);
+                target.poisonT = 4f;
+                break;
+        }
     }
 
     public void Build()
@@ -567,6 +638,8 @@ public class Fighter : MonoBehaviour
         if (sk.metal) Shine(body, 0.65f, 0.7f, n => true);
         Shine(body, 0.55f, 0.62f, n => ArmorParts.Contains(n));
         Shine(weaponP, 0.85f, 0.8f, n => n != "rod");
+        setBonus = Db.SetOf(weapon, helmet, armor);
+        UltraLook();
         if (boss)
         {
             var bossAura = new GameObject("bossAura").AddComponent<Light>();
@@ -1579,11 +1652,14 @@ public class Fighter : MonoBehaviour
             if (crit) d *= 1.6f;
             if (rageT > 0f) d *= 1.5f;
             HitCrit = crit;
+            HitPierce = weapon.perk == Perk.Pierce;
             bool landed = target.TakeHit(m, d, facing);
             HitCrit = false;
+            HitPierce = false;
             if (landed)
             {
-                energy = Mathf.Min(100f, energy + m.gain + (m.power ? 0f : d * 0.08f));
+                energy = Mathf.Min(100f, energy + (m.gain + (m.power ? 0f : d * 0.08f)) * (setBonus == 1 ? 2f : 1f));
+                if (weapon.perk != Perk.None && !target.Dead) PerkOnHit(d, crit);
                 if (crit)
                 {
                     Fx.Sparks(tp + new Vector3(0, 2.4f, 0), new Color(1f, 0.9f, 0.3f), 14, 7f);
@@ -1687,8 +1763,18 @@ public class Fighter : MonoBehaviour
             HitStop = Mathf.Max(HitStop, 0.03f);
             return false;
         }
-        d *= 1f - Defense / (Defense + 100f);
         Vector3 chest = transform.position + new Vector3(0, 1.9f * scale + jumpY, 0);
+        if (setBonus == 3 && Random.value < 0.3f)
+        {
+            // full shadow set: the blow passes through a wisp of shadow
+            for (int k = 0; k < 10; k++)
+                Fx.Spawn(chest + new Vector3(Random.Range(-0.6f, 0.6f), Random.Range(-1f, 1f), Random.Range(-0.3f, 0.3f)), new Color(0.45f, 0.15f, 0.7f), Random.Range(0.2f, 0.4f), 0.4f, Vector3.up * 1.5f, 0f);
+            GameAudio.Sfx("dark");
+            invulnT = Mathf.Max(invulnT, 0.25f);
+            return false;
+        }
+        if (!HitPierce) d *= 1f - Defense / (Defense + 100f);
+        if (setBonus == 0) d *= 0.85f;
         if (mirrorT > 0f && target != null && !target.Dead)
         {
             // the mirror shell throws the blow back at the attacker
@@ -1699,7 +1785,7 @@ public class Fighter : MonoBehaviour
             target.lastDamage = d * 0.7f; target.DirectDamage(d * 0.7f);
             return false;
         }
-        bool blocked = blocking && facing == -dir && !m.low && !m.unblockable;
+        bool blocked = blocking && facing == -dir && !m.low && !m.unblockable && !HitPierce;
         Vector3 p = transform.position;
         if (blocked)
         {
@@ -1786,6 +1872,7 @@ public class Fighter : MonoBehaviour
         giantT = invertT = slowT = mirrorT = 0f; bossCd = 5f; bossNext = 0;
         transform.localScale = Vector3.one * scale;
         dashT = dashCd = invulnT = rangedImmuneT = aiAbilityCd = 0f; shuriken = MaxShuriken; shurikenT = 0f; critNext = false; victory = false; snapYaw = true; wasAir = false;
+        if (setBonus == 1) energy = Mathf.Max(energy, Seg + 0.5f);   // full dynasty set: every round starts with a charge
         StopAllCoroutines();
         if (wTrail != null) { wTrail.Clear(); fTrail.Clear(); }
     }
@@ -1923,7 +2010,8 @@ public class Fighter : MonoBehaviour
     {
         Intent it = (isPlayer && !autoPlay) ? PlayerIntent() : AIIntent();
         guard = Mathf.Max(0f, guard - 0.3f * dt);
-        energy = Mathf.Min(100f, energy + 2.5f * dt);   // trickles in on its own
+        energy = Mathf.Min(100f, energy + 2.5f * dt * (setBonus == 1 ? 2f : 1f));   // trickles in on its own
+        if (setBonus == 2) hp = Mathf.Min(maxHp, hp + maxHp * 0.02f * dt);           // full herald set: regeneration
         invulnT -= dt; rangedImmuneT -= dt; dashCd -= dt;
         if (shuriken < MaxShuriken) { shurikenT += dt; if (shurikenT >= 1.6f) { shurikenT = 0f; shuriken++; } }
         if (it.ab > 0) Buffer(it.ab.ToString());

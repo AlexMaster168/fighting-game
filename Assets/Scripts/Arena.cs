@@ -2,10 +2,13 @@ using System.Collections.Generic;
 using UnityEngine;
 using Random = UnityEngine.Random;
 
-// The five fight maps. Like the fighters, everything is built from primitives at runtime.
+// The fight maps. Like the fighters, everything is built from primitives at runtime.
 public static class Arena
 {
-    public static readonly string[] Names = { "Колизей", "Бамбуковый храм", "Небесное святилище", "Теневой склеп", "Вулкан" };
+    public static readonly string[] Names = { "Колизей", "Бамбуковый храм", "Небесное святилище", "Теневой склеп", "Вулкан", "Тронный зал", "Ледяной перевал", "Астральная пустота" };
+    // which synthesised track each map plays (the newer maps reuse the closest mood)
+    static readonly int[] MusicTrack = { 0, 1, 2, 3, 4, 0, 1, 3 };
+    public static int MusicOf(int idx) { return MusicTrack[Mathf.Clamp(idx, 0, MusicTrack.Length - 1)]; }
 
     static Transform root;
     static ArenaAnim anim;
@@ -24,6 +27,9 @@ public static class Arena
             case 1: Bamboo(sun, fill, cam); break;
             case 2: Sky(sun, fill, cam); break;
             case 3: Crypt(sun, fill, cam); break;
+            case 5: Throne(sun, fill, cam); break;
+            case 6: Glacier(sun, fill, cam); break;
+            case 7: VoidRealm(sun, fill, cam); break;
             default: Volcano(sun, fill, cam); break;
         }
         Random.state = saved;
@@ -338,6 +344,118 @@ public static class Arena
         }
         anim.particles = 5;
     }
+
+    // ---------- 5: imperial throne room ----------
+    static void Throne(Light sun, Light fill, Camera cam)
+    {
+        Env(cam, C(0.12f, 0.06f, 0.05f), C(0.22f, 0.12f, 0.08f), 0.02f, C(0.62f, 0.46f, 0.34f), C(0.38f, 0.26f, 0.2f), C(0.16f, 0.1f, 0.08f));
+        Aim(sun, C(1f, 0.82f, 0.6f), 0.95f, V(50f, -25f, 0f));
+        Aim(fill, C(0.9f, 0.5f, 0.3f), 0.35f, V(20f, 150f, 0f));
+        Floor(C(0.86f, 0.82f, 0.76f), C(0.24f, 0.2f, 0.2f), 0.8f, 2f, -20f, 20f, -6f, 10f);
+
+        Color marble = C(0.9f, 0.86f, 0.8f), red = C(0.62f, 0.06f, 0.06f), gold = C(0.95f, 0.78f, 0.3f), dark = C(0.3f, 0.12f, 0.1f);
+        P("carpet", Cube, V(0f, 0.02f, 2f), V(40f, 0.04f, 2.4f), red);
+        Shiny(P("carpetTrim", Cube, V(0f, 0.025f, 0.78f), V(40f, 0.04f, 0.14f), gold), 0.9f, 0.7f);
+        Shiny(P("carpetTrim", Cube, V(0f, 0.025f, 3.22f), V(40f, 0.04f, 0.14f), gold), 0.9f, 0.7f);
+        P("wall", Cube, V(0f, 7f, 10.5f), V(60f, 16f, 1f), dark);
+        for (int i = -4; i <= 4; i++)
+        {
+            float x = i * 4f;
+            Shiny(P("column", Cyl, V(x, 4.5f, 8.6f), V(0.9f, 4.5f, 0.9f), marble), 0f, 0.75f);
+            Shiny(P("capital", Cube, V(x, 9.1f, 8.6f), V(1.5f, 0.4f, 1.5f), gold), 0.9f, 0.75f);
+            Shiny(P("plinth", Cube, V(x, 0.25f, 8.6f), V(1.5f, 0.5f, 1.5f), marble), 0f, 0.6f);
+            if (i != 0 && i != -1 && i % 2 != 0)
+            {
+                P("banner", Cube, V(x + 2f, 6f, 9.9f), V(1.4f, 5f, 0.05f), red);
+                Shiny(P("eagle", Sph, V(x + 2f, 6.8f, 9.85f), V(0.6f, 0.6f, 0.05f), gold), 0.9f, 0.7f);
+            }
+        }
+        // the throne itself, high on its steps behind the fight
+        for (int k = 0; k < 4; k++) Shiny(P("step", Cube, V(0f, 0.3f + k * 0.6f, 9.4f - k * 0.1f), V(7f - k * 1.2f, 0.6f, 1.4f), marble), 0f, 0.7f);
+        Shiny(P("throne", Cube, V(0f, 4f, 9.6f), V(1.8f, 2.6f, 0.8f), gold), 0.95f, 0.8f);
+        Shiny(P("throneBack", Cube, V(0f, 6f, 9.9f), V(2.2f, 2.2f, 0.3f), gold), 0.95f, 0.8f);
+        P("seat", Cube, V(0f, 3.4f, 9.3f), V(1.5f, 0.3f, 0.6f), red);
+        Glow("gem", Sph, V(0f, 6.8f, 9.7f), V(0.5f, 0.5f, 0.3f), C(1f, 0.2f, 0.15f));
+        foreach (float x in new[] { -13f, -7f, 7f, 13f })
+        {
+            P("brazier", Cyl, V(x, 0.6f, 6.5f), V(0.8f, 0.6f, 0.8f), C(0.25f, 0.2f, 0.18f));
+            Glow("fire", Sph, V(x, 1.4f, 6.5f), V(0.7f, 0.8f, 0.7f), C(1f, 0.55f, 0.15f));
+            Lamp(V(x, 2.2f, 6f), C(1f, 0.6f, 0.25f), 9f, 2f, true);
+        }
+        for (int i = 0; i < 6; i++) Glow("window", Cube, V(-15f + i * 6f, 12.5f, 10f), V(1.4f, 3f, 0.1f), C(1f, 0.85f, 0.55f));
+        anim.particles = 1;
+    }
+
+    // ---------- 6: frozen mountain pass ----------
+    static void Glacier(Light sun, Light fill, Camera cam)
+    {
+        Env(cam, C(0.62f, 0.7f, 0.82f), C(0.78f, 0.84f, 0.92f), 0.03f, C(0.7f, 0.78f, 0.9f), C(0.52f, 0.58f, 0.68f), C(0.4f, 0.44f, 0.5f));
+        Aim(sun, C(0.9f, 0.95f, 1f), 1f, V(40f, -30f, 0f));
+        Aim(fill, C(0.6f, 0.75f, 1f), 0.5f, V(20f, 150f, 0f));
+        Floor(C(0.9f, 0.93f, 0.97f), C(0.82f, 0.88f, 0.95f), 0.5f, 2.5f);
+
+        Color ice = C(0.6f, 0.85f, 1f), rock = C(0.4f, 0.42f, 0.48f), snow = C(0.95f, 0.97f, 1f), pine = C(0.12f, 0.3f, 0.22f);
+        for (int i = 0; i < 9; i++)
+        {
+            float x = -36f + i * 9f + Random.Range(-2f, 2f), h = Random.Range(10f, 18f), z = Random.Range(26f, 40f);
+            P("peak", Cube, V(x, h * 0.3f, z), V(h * 0.7f, h * 0.7f, h * 0.7f), rock, V(0f, 0f, 45f));
+            P("cap", Cube, V(x, h * 0.3f + h * 0.36f, z - 0.3f), V(h * 0.22f, h * 0.22f, h * 0.22f), snow, V(0f, 0f, 45f));
+        }
+        for (int i = 0; i < 14; i++)
+        {
+            float side = i % 2 == 0 ? -1f : 1f;
+            float x = side * Random.Range(9f, 20f), z = Random.Range(5f, 14f), s = Random.Range(0.8f, 1.4f);
+            P("trunk", Cyl, V(x, 0.6f * s, z), V(0.3f * s, 0.6f * s, 0.3f * s), C(0.3f, 0.2f, 0.14f));
+            for (int k = 0; k < 3; k++)
+            {
+                P("needles", Cyl, V(x, (1.6f + k * 1.1f) * s, z), V((2.2f - k * 0.6f) * s, 0.6f * s, (2.2f - k * 0.6f) * s), pine);
+                P("snowcap", Cyl, V(x, (1.95f + k * 1.1f) * s, z), V((1.8f - k * 0.5f) * s, 0.12f * s, (1.8f - k * 0.5f) * s), snow);
+            }
+        }
+        for (int i = 0; i < 10; i++)
+        {
+            float x = Random.Range(-17f, 17f), z = Random.Range(6f, 9f);
+            Transform cr = Shiny(P("ice", Cube, V(x, 1f, z), V(0.6f, Random.Range(1.6f, 3.4f), 0.6f), ice, V(0f, Random.Range(0f, 90f), Random.Range(-20f, 20f))), 0.2f, 0.95f);
+            if (i % 3 == 0) Lamp(cr.position + V(0f, 0.5f, -0.8f), C(0.5f, 0.8f, 1f), 5f, 1.2f, false);
+        }
+        Glow("moon", Sph, V(14f, 18f, 45f), V(5f, 5f, 5f), C(0.92f, 0.95f, 1f));
+        anim.particles = 6;
+    }
+
+    // ---------- 7: astral void beyond the Rift ----------
+    static void VoidRealm(Light sun, Light fill, Camera cam)
+    {
+        Env(cam, C(0.02f, 0.01f, 0.05f), C(0.06f, 0.02f, 0.12f), 0.014f, C(0.35f, 0.22f, 0.55f), C(0.18f, 0.1f, 0.3f), C(0.05f, 0.03f, 0.1f));
+        Aim(sun, C(0.75f, 0.6f, 1f), 0.75f, V(55f, -30f, 0f));
+        Aim(fill, C(0.3f, 0.8f, 1f), 0.4f, V(10f, 160f, 0f));
+        Floor(C(0.12f, 0.1f, 0.2f), C(0.08f, 0.07f, 0.15f), 0.9f, 2f, -18f, 18f, -6f, 6f);
+
+        Color rune = C(0.55f, 0.3f, 1f), cyan = C(0.3f, 0.9f, 1f), stone = C(0.16f, 0.13f, 0.24f);
+        Glow("edge", Cube, V(0f, -0.05f, 6.05f), V(36f, 0.12f, 0.12f), rune);
+        Glow("edgeF", Cube, V(0f, -0.05f, -6.05f), V(36f, 0.12f, 0.12f), rune);
+        for (int i = -4; i <= 4; i++) Glow("rune", Cube, V(i * 4f, 0.015f, 0f), V(0.9f, 0.02f, 0.9f), cyan, V(0f, 45f, 0f));
+        for (int i = 0; i < 160; i++)
+        {
+            Vector3 pos = V(Random.Range(-70f, 70f), Random.Range(-10f, 40f), Random.Range(25f, 70f));
+            Glow("star", Sph, pos, Vector3.one * Random.Range(0.08f, 0.3f), Random.value < 0.3f ? cyan : C(1f, 0.95f, 1f));
+        }
+        for (int i = 0; i < 9; i++)
+        {
+            Vector3 c = V(Random.Range(-30f, 30f), Random.Range(-2f, 12f), Random.Range(12f, 30f));
+            Transform rock = P("shard", Cube, c, V(Random.Range(1.5f, 4f), Random.Range(1f, 2.5f), Random.Range(1.5f, 3f)), stone, V(Random.Range(0f, 40f), Random.Range(0f, 90f), Random.Range(0f, 40f)));
+            Transform gl = Glow("vein", Cube, c + V(0f, 0.1f, -0.6f), V(0.15f, 1.6f, 0.15f), rune, V(0f, 0f, Random.Range(-30f, 30f)));
+            anim.Bob(rock, 0.6f); anim.Bob(gl, 0.6f);
+        }
+        // a huge ring of the Rift hanging behind the arena
+        for (int k = 0; k < 28; k++)
+        {
+            float a = k / 28f * Mathf.PI * 2f;
+            Glow("ring", Cube, V(Mathf.Cos(a) * 10f, 9f + Mathf.Sin(a) * 10f, 40f), V(2.4f, 0.4f, 0.4f), k % 2 == 0 ? rune : cyan, V(0f, 0f, a * Mathf.Rad2Deg + 90f));
+        }
+        P("eye", Sph, V(0f, 9f, 40.5f), V(5f, 5f, 0.5f), C(0.06f, 0.01f, 0.1f));
+        foreach (float x in new[] { -12f, 0f, 12f }) Lamp(V(x, 2.5f, 3f), rune, 10f, 1.6f, true);
+        anim.particles = 7;
+    }
 }
 
 // Small life for the maps: flickering fires, bobbing islands, drifting particles.
@@ -385,6 +503,14 @@ public class ArenaAnim : MonoBehaviour
             case 4: // wisps rising from the crypt floor
                 spawnT = 0.1f;
                 Fx.Spawn(new Vector3(Random.Range(-16f, 16f), 0.2f, Random.Range(-2f, 8f)), new Color(0.6f, 0.25f, 0.9f), 0.3f, 3.5f, new Vector3(Random.Range(-0.2f, 0.2f), 0.7f, 0f), 0f).Mode(1);
+                break;
+            case 6: // falling snow
+                spawnT = 0.03f;
+                Fx.Spawn(new Vector3(Random.Range(-18f, 18f), 11f, Random.Range(-3f, 9f)), Color.white, 0.09f, 6f, new Vector3(Random.Range(-0.6f, 0.2f), Random.Range(-2.2f, -1.4f), 0f), 0f).Mode(1);
+                break;
+            case 7: // motes of the void drifting upward
+                spawnT = 0.06f;
+                Fx.Spawn(new Vector3(Random.Range(-16f, 16f), Random.Range(0f, 3f), Random.Range(-2f, 8f)), Random.value < 0.5f ? new Color(0.6f, 0.35f, 1f) : new Color(0.35f, 0.9f, 1f), 0.12f, 4f, new Vector3(0f, Random.Range(0.6f, 1.4f), 0f), 0f).Mode(1);
                 break;
             default: // embers
                 spawnT = 0.04f;

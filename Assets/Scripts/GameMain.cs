@@ -5,7 +5,10 @@ public partial class GameMain : MonoBehaviour
 {
     enum State { Select, Menu, Shop, Fight, Result, StoryMap }
 
-    const long StartCoins = 999999999L;
+    const long StartCoins = 3000L;   // a new save starts poor: the starting gear is free, everything else is earned
+
+    // arcade reward: grows with the opponent's level (1: 2 150, 10: 17 000, 30: 137 000); a loss pays a tenth
+    static long ArcadeReward(int lvl, bool win) { long r = 2000L + 150L * lvl * lvl; return win ? r : r / 10; }
 
     static readonly Color[] Hairs =
     {
@@ -37,7 +40,8 @@ public partial class GameMain : MonoBehaviour
     string koText = "K.O.";
     bool lastRoundPlayer;
     Slot tab = Slot.Weapon;
-    int factionFilter = -1;
+    int factionFilter = -1;              // -1 all, 0..3 a faction, UltraFilter only ultra gear
+    const int UltraFilter = 9;
     Vector2 scroll;
     Faction enemyFaction;
 
@@ -150,7 +154,24 @@ public partial class GameMain : MonoBehaviour
         demoFastKo = System.Array.IndexOf(args, "-fastko") >= 0;
         skinShot = System.Array.IndexOf(args, "-skinshot") >= 0;
         foreach (string a in args)
-            if (a.StartsWith("-storymap="))
+            if (a.StartsWith("-shopshot"))
+            {
+                // the armory on its ultra tab, hero in a full ultra set of faction F (-shopshot=F,TAB), then screenshot
+                demo = true;
+                string[] cv = a.Length > 10 ? a.Substring(10).Split(',') : new string[0];
+                int f = cv.Length > 0 ? int.Parse(cv[0]) : 0;
+                coins = 12480000L;   // a believable purse for the screenshot (demo never saves)
+                eqW = "U_W_" + f + "_0"; eqH = "U_H_" + f; eqA = "U_A_" + f;
+                LoadArena(f == 1 ? 1 : f == 2 ? 2 : f == 3 ? 3 : 0);
+                ShowMenu();
+                int tb = cv.Length > 1 ? int.Parse(cv[1]) : 0;
+                if (tb >= 0) state = State.Shop;   // a negative tab keeps the main menu, with the set bonus panel
+                factionFilter = UltraFilter;
+                tab = (Slot)Mathf.Max(0, tb);
+                menuShot = true;
+                return;
+            }
+            else if (a.StartsWith("-storymap="))
             {
                 // show a campaign map (optionally with fake progress and the next dialog open), then screenshot
                 demo = true;
@@ -273,10 +294,10 @@ public partial class GameMain : MonoBehaviour
     {
         ClearAll();
         LoadArena(storyNode != null ? storyNode.arena : arenaSel < 0 ? Random.Range(0, Arena.Names.Length) : arenaSel);
-        GameAudio.MusicArena(curArena);
+        GameAudio.MusicArena(Arena.MusicOf(curArena));
         state = State.Fight;
         player = MakeFighter("Player", true, -3f, Db.Get(eqW), Db.Get(eqH), Db.Get(eqA), female, Hairs[hairIdx], eqSkin);
-        player.maxHp = player.hp = 300f;
+        player.maxHp = player.hp = 300f * player.HpMul;
 
         bool isBoss = storyNode != null && storyNode.boss;
         enemyFaction = storyNode != null ? storyNode.enemy : oppFaction < 0 ? (Faction)Random.Range(0, 4) : (Faction)oppFaction;
@@ -286,7 +307,9 @@ public partial class GameMain : MonoBehaviour
         int maxTier = isBoss ? 3 : Mathf.Min(3, 1 + enemyLevel / 2);
         bool enemyFemale = storyNode != null ? storyNode.female : Random.value < 0.5f;
         int enemySkin = storyNode != null && storyNode.skin >= 0 ? storyNode.skin : storyNode != null ? Random.Range(0, 4) : Random.Range(0, Db.Skins.Length);
-        enemy = MakeFighter("Enemy", false, 3f, Pick(Slot.Weapon, maxTier), Pick(Slot.Helmet, maxTier), Pick(Slot.Armor, maxTier),
+        // the last boss of a campaign fights with its faction's ultra weapon
+        Item enemyW = storyNode != null && storyNode.ultra ? Db.UltraWeapon(enemyFaction, 0) : Pick(Slot.Weapon, maxTier);
+        enemy = MakeFighter("Enemy", false, 3f, enemyW, Pick(Slot.Helmet, maxTier), Pick(Slot.Armor, maxTier),
                             enemyFemale, Hairs[Random.Range(0, Hairs.Length)], enemySkin);
         enemy.maxHp = enemy.hp = 150f + 25f * enemyLevel;
         enemy.dmgMul = Mathf.Min(3f, 0.8f + 0.08f * enemyLevel);
@@ -300,6 +323,8 @@ public partial class GameMain : MonoBehaviour
             enemy.dmgMul = Mathf.Min(3.2f, 0.9f + 0.09f * enemyLevel);
             enemy.aiLevel = 10;
             enemy.bossPowers = storyNode.powers;
+            // an ultra weapon already hits ~2x harder than mythic: keep the final boss tough, not one-shotting
+            if (storyNode.ultra) enemy.dmgMul *= 0.6f;
         }
         player.target = enemy;
         enemy.target = player;
@@ -386,7 +411,7 @@ public partial class GameMain : MonoBehaviour
                         if (storyNode != null) lastReward = StoryFinish(won);
                         else
                         {
-                            lastReward = won ? 50000L * level : 5000L;
+                            lastReward = ArcadeReward(level, won);
                             if (won) level = Mathf.Min(MaxLevel, level + 1);
                         }
                         coins += lastReward;
@@ -525,7 +550,6 @@ public partial class GameMain : MonoBehaviour
             Save();
             RebuildPreview();
         }
-        if (GUI.Button(new UnityEngine.Rect(vw - 420, 435, 300, 50), "+100 000 000 монет")) { coins += 100000000L; Save(); }
 
         // choose who you fight and how strong they are
         var small = new GUIStyle(mid) { fontSize = 17 };
@@ -548,6 +572,12 @@ public partial class GameMain : MonoBehaviour
         GUI.Label(new UnityEngine.Rect(30, 84, 380, 30), "Шлем: " + (h != null ? "<color=#" + Hex(h.faction) + ">" + h.name + "</color>" : "<color=#888888>нет</color>"));
         GUI.Label(new UnityEngine.Rect(30, 112, 380, 30), "Броня: " + (a != null ? "<color=#" + Hex(a.faction) + ">" + a.name + "</color>" : "<color=#888888>нет</color>"));
         GUI.Label(new UnityEngine.Rect(30, 148, 380, 30), "УРОН " + w.damage + "    ЗАЩИТА " + ((h != null ? h.defense : 0) + (a != null ? a.defense : 0)) + "    скин: " + Db.Skins[eqSkin].name);
+        int set = Db.SetOf(w, h, a);
+        if (set >= 0)
+        {
+            Rect(16, 196, 400, 52, new Color(0.2f, 0.15f, 0.02f, 0.8f));
+            GUI.Label(new UnityEngine.Rect(30, 200, 380, 46), "<color=#ffd040><b>★ СЕТ «" + Db.SetName[set] + "»</b></color>\n<size=13>" + Db.SetText[set] + "</size>");
+        }
         GUI.Label(new UnityEngine.Rect(16, 686, vw, 30), "ЛКМ + движение мышью — покрутить героя");
     }
 
@@ -570,12 +600,15 @@ public partial class GameMain : MonoBehaviour
         else
         {
             GUILayout.BeginHorizontal();
-            if (GUILayout.Button("Все", GUILayout.Height(34))) factionFilter = -1;
+            if (GUILayout.Button("Все", GUILayout.Height(34))) { factionFilter = -1; scroll = Vector2.zero; }
             for (int f = 0; f < 4; f++)
-                if (GUILayout.Button("<color=#" + Hex((Faction)f) + ">" + (Faction)f + "</color>", GUILayout.Height(34))) factionFilter = f;
+                if (GUILayout.Button("<color=#" + Hex((Faction)f) + ">" + (Faction)f + "</color>", GUILayout.Height(34))) { factionFilter = f; scroll = Vector2.zero; }
+            if (GUILayout.Button("<color=#ffd040><b>УЛЬТРА</b></color>", GUILayout.Height(34))) { factionFilter = UltraFilter; scroll = Vector2.zero; }
             GUILayout.EndHorizontal();
 
-            if (factionFilter >= 0) GUILayout.Label("<i>" + (Faction)factionFilter + " — " + Db.Trait((Faction)factionFilter) + "</i>");
+            if (factionFilter == UltraFilter)
+                GUILayout.Label("<i><color=#ffd040>Ультра-снаряжение</color>: светится, у оружия свой перк. Полный комплект одной фракции (ультра-оружие + шлем + броня) даёт сет-бонус.</i>");
+            else if (factionFilter >= 0) GUILayout.Label("<i>" + (Faction)factionFilter + " — " + Db.Trait((Faction)factionFilter) + "</i>");
             // take off what is worn in this slot
             Item worn = Db.Get(tab == Slot.Weapon ? eqW : tab == Slot.Helmet ? eqH : eqA);
             bool bare = worn == null || Db.IsFist(worn);
@@ -593,17 +626,25 @@ public partial class GameMain : MonoBehaviour
             scroll = GUILayout.BeginScrollView(scroll, GUILayout.Height(480));
             foreach (Item it in Db.All)
             {
-                if (it.slot != tab || (factionFilter >= 0 && (int)it.faction != factionFilter)) continue;
+                if (it.slot != tab) continue;
+                if (factionFilter == UltraFilter ? !it.Ultra : factionFilter >= 0 && (int)it.faction != factionFilter) continue;
                 bool have = owned.Contains(it.id);
                 bool eq = it.id == eqW || it.id == eqH || it.id == eqA;
                 GUILayout.BeginHorizontal(GUI.skin.box);
                 string stats = it.slot == Slot.Weapon
                     ? "УРОН " + it.damage + "  ДЛИНА " + it.reach + "  СКОР " + it.speed + "  КРИТ " + Mathf.Round(it.crit * 100f) + "%"
                     : "ЗАЩИТА " + it.defense;
-                GUILayout.Label("<b><color=#" + Hex(it.faction) + ">" + it.name + "</color></b>\n" + it.faction + " · " + stats, GUILayout.Width(330));
+                string extra = "";
+                if (it.Ultra)
+                {
+                    if (it.perk != Perk.None) extra += "\n<color=#ffd040>★ " + Db.PerkText[(int)it.perk] + "</color>";
+                    extra += "\n<color=#c8a850>сет «" + Db.SetName[(int)it.faction] + "»: " + Db.SetText[(int)it.faction] + "</color>";
+                }
+                string nm = it.Ultra ? "<color=#ffd040>★ </color><color=#" + Hex(it.faction) + ">" + it.name.ToUpper() + "</color>" : "<color=#" + Hex(it.faction) + ">" + it.name + "</color>";
+                GUILayout.Label("<b>" + nm + "</b>\n" + it.faction + " · " + stats + extra, GUILayout.Width(330));
                 string label = eq ? "НАДЕТО" : have ? "Надеть" : "Купить\n" + it.price.ToString("N0");
                 GUI.enabled = !eq && (have || coins >= it.price);
-                if (GUILayout.Button(label, GUILayout.Width(150), GUILayout.Height(54))) BuyOrEquip(it, have);
+                if (GUILayout.Button(label, GUILayout.Width(150), GUILayout.Height(it.Ultra ? 74 : 54))) BuyOrEquip(it, have);
                 GUI.enabled = true;
                 GUILayout.EndHorizontal();
             }

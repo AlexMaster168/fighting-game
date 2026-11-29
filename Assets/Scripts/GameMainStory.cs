@@ -7,6 +7,17 @@ public partial class GameMain
     StoryNode storyNode;              // non-null while a story fight is running
     int storyC, storyIdx, markerAt = -1, dialogIdx, demoStoryProg = -1;
     int winsNeeded = 2, enemyLevel;
+    bool storyReplay;                 // the finished fight had been won before: it pays a quarter
+
+    // story rewards: a fight of each act pays this; the act's boss x5, a mid-act boss x3, the last boss of a campaign x10
+    static readonly long[] ActReward = { 6000, 15000, 35000, 80000, 180000 };
+    static long StoryReward(int idx, bool boss)
+    {
+        int act = idx / Story.NodesPerAct;
+        long r = ActReward[act];
+        if (boss) r *= !Story.ActEnd(idx) ? 3 : act == Story.Acts - 1 ? 10 : 5;
+        return r;
+    }
     string enemyName = "";
     bool storyPicking = true, dialogOpen;
     float travelT = -1f;
@@ -85,17 +96,20 @@ public partial class GameMain
         if (!won)
         {
             SetDialog("E:" + DefeatTaunt[(int)storyNode.enemy] + "\nA:Не сдавайся. Держи дистанцию рывком (Shift) и сюрикенами (O), бей, когда враг открылся.", storyNode, cp);
-            return 5000L;
+            storyReplay = false;
+            return StoryReward(storyIdx, false) / 10;
         }
         string after = storyNode.post;
-        if (storyNode.boss)
+        if (storyNode.boss && Story.ActEnd(storyIdx))
         {
             after += "\n" + cp.acts[act].outro;
             if (act == Story.Acts - 1) after += "\n" + cp.ending;
         }
         SetDialog(after, storyNode, cp);
+        storyReplay = storyIdx < StoryProgress(storyC);
         if (storyIdx == StoryProgress(storyC)) SetStoryProgress(storyC, storyIdx + 1);
-        return storyNode.boss ? 400000L * (act + 1) : 60000L * (act + 1);
+        long reward = StoryReward(storyIdx, storyNode.boss);
+        return storyReplay ? reward / 4 : reward;
     }
 
     void OpenDialog(int idx)
@@ -349,7 +363,9 @@ public partial class GameMain
         StoryNode n = Story.Node(storyC, dialogIdx);
         int a = dialogIdx / Story.NodesPerAct;
         float x = vw / 2f - 500f, y = 372f, w = 1000f, h = 310f;
-        string head = "Акт " + (a + 1) + " · " + cp.acts[a].title + "  —  <color=#ffd070>" + n.title + "</color>";
+        long pay = StoryReward(dialogIdx, n.boss);
+        if (dialogIdx < StoryProgress(storyC)) pay /= 4;
+        string head = "Акт " + (a + 1) + " · " + cp.acts[a].title + "  —  <color=#ffd070>" + n.title + "</color>   <size=16><color=#ffd040>награда " + pay.ToString("N0") + "</color></size>";
         string sub = "Противник: <b><color=#" + Hex(n.enemy) + ">" + n.enemyName + "</color></b>  ·  ур. " + n.level
             + (n.boss ? "  ·  <color=#ff5050><b>БОСС — бой до 3 побед</b></color>" : "  ·  бой до 2 побед") + "  ·  арена: " + Arena.Names[n.arena];
         DrawDialog(x, y, w, h, head, sub, n);
@@ -510,7 +526,7 @@ public partial class GameMain
     void CampaignSelect(float vw, GUIStyle big, GUIStyle mid)
     {
         GUI.Label(new UnityEngine.Rect(0, 24, vw, 70), "СЮЖЕТ", big);
-        GUI.Label(new UnityEngine.Rect(0, 90, vw, 30), "Выбери, за какую фракцию пройти историю. У каждой своя дорога, 4 акта и 4 босса.", mid);
+        GUI.Label(new UnityEngine.Rect(0, 90, vw, 30), "Выбери, за какую фракцию пройти историю. У каждой своя дорога, " + Story.Acts + " актов и " + (Story.Acts + 1) + " боссов.", mid);
         int nc = Story.Campaigns.Length;
         float gap = 20f, cw = Mathf.Min(320f, (vw - 60f - gap * (nc - 1)) / nc), x0 = vw / 2f - (cw * nc + gap * (nc - 1)) / 2f;
         var body = new GUIStyle(GUI.skin.label) { fontSize = 14, wordWrap = true, richText = true };
@@ -545,10 +561,10 @@ public partial class GameMain
         int a = storyIdx / Story.NodesPerAct;
         Rect(0, 0, vw, 720, new Color(0f, 0f, 0f, 0.6f));
         string title = !won ? "<color=#ff6060>ПОРАЖЕНИЕ</color>"
-                     : storyNode.boss ? (a == Story.Acts - 1 ? "<color=#ffd040>КАМПАНИЯ ПРОЙДЕНА</color>" : "<color=#ffd040>АКТ " + (a + 1) + " ПРОЙДЕН</color>")
+                     : storyNode.boss && Story.ActEnd(storyIdx) ? (a == Story.Acts - 1 ? "<color=#ffd040>КАМПАНИЯ ПРОЙДЕНА</color>" : "<color=#ffd040>АКТ " + (a + 1) + " ПРОЙДЕН</color>")
                      : "<color=#60ff80>ПОБЕДА</color>";
         GUI.Label(new UnityEngine.Rect(0, 40, vw, 90), title, big);
-        GUI.Label(new UnityEngine.Rect(0, 124, vw, 34), "Раунды " + pWins + " : " + eWins + "   ·   +" + lastReward.ToString("N0") + " монет", mid);
+        GUI.Label(new UnityEngine.Rect(0, 124, vw, 34), "Раунды " + pWins + " : " + eWins + "   ·   +" + lastReward.ToString("N0") + " монет" + (storyReplay && won ? "  (повтор — 25%)" : ""), mid);
         float x = vw / 2f - 500f, y = 180f, w = 1000f, h = 310f;
         DrawDialog(x, y, w, h, "<color=#ffd070>" + storyNode.title + "</color>", "Акт " + (a + 1) + " · " + cp.acts[a].title, storyNode);
         if (!DialogDone)
