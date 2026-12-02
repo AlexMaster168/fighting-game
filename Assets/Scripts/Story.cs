@@ -1,7 +1,7 @@
 using UnityEngine;
 
-// Story mode data: four campaigns (Legion, Dynasty, Heralds, Shadow Guild), five acts each, five fights and a boss per act.
-// The fifth act also has a boss in the middle, and its last boss carries the faction's ultra weapon.
+// Story mode data: four campaigns (Legion, Dynasty, Heralds, Shadow Guild), a saga of five books and 25 acts each, five fights and a boss per act.
+// The last act of every book also has a boss in the middle, and its last boss carries the faction's ultra weapon.
 // Every text is a dialog: one line per "\n", each line starts with who speaks:
 //   N: narrator    P: you    A: your companion    E: this fight's opponent
 public class StoryNode
@@ -28,10 +28,18 @@ public class Campaign
     public StoryAct[] acts;
 }
 
-public static class Story
+public static partial class Story
 {
-    public const int NodesPerAct = 6, Acts = 5, Total = NodesPerAct * Acts;
+    public const int NodesPerAct = 6, ActsPerBook = 5, Books = 5, Acts = ActsPerBook * Books, Total = NodesPerAct * Acts;
     static readonly int[] ActLevel = { 2, 7, 12, 17, 22 };
+
+    // the saga is told in five books of five acts; the last boss of every book carries its faction's ultra weapon
+    public static readonly string[] BookName = { "Разлом", "Осколки Ключа", "Война четырёх знамён", "Изнанка", "Конец всех теней" };
+    public static int BookOf(int act) { return act / ActsPerBook; }
+    public static bool BookEnd(int idx) { return ActEnd(idx) && (idx / NodesPerAct) % ActsPerBook == ActsPerBook - 1; }
+
+    // enemy level of an act: the first book climbs fast, the rest slowly and stops at 33 so fights never turn into a grind
+    static int LevelOf(int a) { return a < ActLevel.Length ? ActLevel[a] : Mathf.Min(33, 24 + (a - 5) / 2); }
 
     // the last fight of an act: its boss closes the act (a mid-act boss does not)
     public static bool ActEnd(int idx) { return idx % NodesPerAct == NodesPerAct - 1; }
@@ -67,7 +75,7 @@ public static class Story
         {
             faction = L, title = "Железная клятва", ally = "Опцион Луция", start = new Vector2(0.06f, 0.22f),
             blurb = "Ты легионер пограничного форта. Разлом Теней открылся у южных рубежей Империи, и в его тени зреет измена.",
-            ending = "N:Разлом запечатан, лжеимператор повержен, осколок Ключа замурован под ареной Колизея. Легион выбивает твоё имя на его воротах.\nA:Клятва исполнена дважды, легионер. Щит к щиту — до конца.",
+            ending = "N:Пустотный Король ушёл к своей королеве, Хор умолк, а стёртые вспомнили свои имена. Над Империей снова встаёт солнце.\nN:Легион выбивает твоё имя на воротах Колизея — рядом с именами Марка, Тулии и всех, кто держал строй до конца.\nA:Пять книг, легионер. Разлом, осколки, война, Изнанка и конец всех теней. Клятва исполнена.\nP:Щит к щиту, Луция. До конца — и после.",
             route = new[]
             {
                 new[] { new Vector2(0.2f, 0.14f), new Vector2(0.3f, 0.3f), new Vector2(0.16f, 0.42f), new Vector2(0.08f, 0.6f), new Vector2(0.22f, 0.72f) },
@@ -191,7 +199,7 @@ public static class Story
         {
             faction = D, title = "Путь дракона", ally = "Настоятель Бао", start = new Vector2(0.94f, 0.22f),
             blurb = "Ты ученик храма Нефритового Дракона. Из храма похищена Печать, что сдерживает Разлом Теней.",
-            ending = "N:Разлом закрыт, Нефритовый Дракон свободен, юный император спит спокойно. Настоятель вешает твой меч в зале героев храма.\nA:Путь дракона пройден, ученик. Теперь ты сам станешь учителем.",
+            ending = "N:Пустотный Король ушёл к своей королеве, Хор умолк, а седой бамбук снова зеленеет. Нефритовый Дракон кружит над храмом, а юный император учится держать настоящий меч.\nN:Настоятель вешает твой меч в зале героев — на самое высокое место.\nA:Пять книг, ученик. Ты прошёл путь дракона до самого дна Разлома и вернулся.\nP:Я вернулся, учитель. Теперь пора учить других.",
             route = new[]
             {
                 new[] { new Vector2(0.8f, 0.14f), new Vector2(0.7f, 0.3f), new Vector2(0.84f, 0.42f), new Vector2(0.92f, 0.6f), new Vector2(0.78f, 0.72f) },
@@ -315,7 +323,7 @@ public static class Story
         {
             faction = H, title = "Последний рассвет", ally = "Наставница Аурея", start = new Vector2(0.5f, 0.06f),
             blurb = "Ты юный вестник. Один из твоих братьев пал во тьму и открыл дорогу Теням в Небесный предел.",
-            ending = "N:Затмение рассеялось, Чистое пламя погасло, над миром встаёт рассвет. Вестники вписывают твоё имя в Книгу Света, рядом с именем Азраила.\nA:Спасибо тебе за этот рассвет, вестник. И за второй — тоже.",
+            ending = "N:Пустотный Король ушёл к своей королеве, Хор умолк, и над миром встаёт рассвет — уже третий, что ты вернул.\nN:Вестники вписывают твоё имя в Книгу Света золотыми чернилами, на первую страницу.\nA:Пять книг, вестник. Ты светил даже там, где света не было вовсе.\nP:Свет был всегда, наставница. Его просто надо было вспомнить.",
             route = new[]
             {
                 new[] { new Vector2(0.62f, 0.12f), new Vector2(0.7f, 0.26f), new Vector2(0.56f, 0.36f), new Vector2(0.42f, 0.3f), new Vector2(0.3f, 0.16f) },
@@ -439,7 +447,7 @@ public static class Story
         {
             faction = S, title = "Клинок во тьме", ally = "Сестра Вейла", start = new Vector2(0.72f, 0.93f),
             blurb = "Ты клинок Гильдии Теней. На твоих глазах Хозяин бросает в Разлом собственных учеников. Пора предать тех, кто предал всех.",
-            ending = "N:Гильдии больше нет — ни старой, ни новой. Вы с Вейлой ведёте спасённых учеников туда, где можно жить без масок.\nA:Знаешь, что самое странное? Мне больше не страшно. Совсем.",
+            ending = "N:Пустотный Король ушёл к своей королеве, Хор умолк, и последние тени рассеялись. В долине без масок Лис печёт обещанный пирог.\nN:Твоё имя никто не высекает на камне. Его просто помнят — и этого достаточно.\nA:Пять книг. Мы были клинками во тьме, а стали теми, кто её закончил.\nP:Знаешь, Вейла... впервые в жизни мне не нужна маска.",
             route = new[]
             {
                 new[] { new Vector2(0.64f, 0.82f), new Vector2(0.54f, 0.9f), new Vector2(0.46f, 0.8f), new Vector2(0.38f, 0.9f), new Vector2(0.34f, 0.78f) },
@@ -559,18 +567,93 @@ public static class Story
         },
     };
 
+    static StoryAct[] Join(StoryAct[] a, StoryAct[] b)
+    {
+        var all = new StoryAct[a.Length + b.Length];
+        a.CopyTo(all, 0);
+        b.CopyTo(all, a.Length);
+        return all;
+    }
+
     static Story()
     {
+        // books II-V live in their own files, one per campaign
+        Campaigns[0].acts = Join(Campaigns[0].acts, LegionSaga());
+        Campaigns[1].acts = Join(Campaigns[1].acts, DynastySaga());
+        Campaigns[2].acts = Join(Campaigns[2].acts, HeraldsSaga());
+        Campaigns[3].acts = Join(Campaigns[3].acts, ShadowSaga());
+
         // fill in the levels and arenas from the node's place in the campaign
         foreach (var c in Campaigns)
-            for (int a = 0; a < Acts; a++)
+        {
+            if (c.acts.Length != Acts) Debug.LogError("STORY " + c.title + " has " + c.acts.Length + " acts, expected " + Acts);
+            for (int a = 0; a < c.acts.Length; a++)
+            {
+                if (c.acts[a].nodes.Length != NodesPerAct) Debug.LogError("STORY " + c.title + " act " + (a + 1) + " has " + c.acts[a].nodes.Length + " fights");
                 for (int i = 0; i < NodesPerAct; i++)
                 {
                     StoryNode n = c.acts[a].nodes[i];
-                    n.level = ActLevel[a] + i + (n.boss ? 2 : 0);
-                    n.arena = n.arenaFix >= 0 ? n.arenaFix : (a == 3 && n.boss) ? 4 : ArenaOf[(int)n.enemy];
-                    n.ultra = a == Acts - 1 && ActEnd(i);
+                    n.level = LevelOf(a) + i + (n.boss ? 2 : 0);
+                    // book IV is fought beyond the Rift, in the astral void
+                    n.arena = n.arenaFix >= 0 ? n.arenaFix : (a == 3 && n.boss) ? 4 : BookOf(a) == 3 ? 7 : ArenaOf[(int)n.enemy];
+                    n.ultra = a % ActsPerBook == ActsPerBook - 1 && ActEnd(i);
                 }
+            }
+        }
+    }
+
+    // the road of an act: hand-drawn for the first book, a seeded wandering path for the rest
+    static readonly System.Collections.Generic.Dictionary<int, Vector2[]> genRoutes = new System.Collections.Generic.Dictionary<int, Vector2[]>();
+    public static Vector2[] Route(int c, int a)
+    {
+        Campaign cp = Campaigns[c];
+        if (a < cp.route.Length) return cp.route[a];
+        Vector2[] w;
+        if (genRoutes.TryGetValue(c * 1000 + a, out w)) return w;
+        Vector2[] before = Route(c, a - 1);
+        Vector2 start = before[before.Length - 1];
+        var rng = new System.Random(7919 * (c + 1) + 104729 * a);
+        // try many wandering roads and keep the one whose fights stand farthest apart, so labels never pile up
+        float best = -1f;
+        w = null;
+        for (int cand = 0; cand < 40; cand++)
+        {
+            Vector2 p = start;
+            float ang = (float)(rng.NextDouble() * Mathf.PI * 2f);
+            var r = new Vector2[4];
+            for (int k = 0; k < 4; k++)
+            {
+                Vector2 q = p;
+                for (int tries = 0; tries < 30; tries++)
+                {
+                    float t = ang + (float)(rng.NextDouble() - 0.5) * 1.6f;
+                    float len = 0.24f + (float)rng.NextDouble() * 0.08f;
+                    q = p + new Vector2(Mathf.Cos(t) * len / 1.78f, Mathf.Sin(t) * len);
+                    if (q.x > 0.08f && q.x < 0.92f && q.y > 0.12f && q.y < 0.86f) { ang = t; break; }
+                    ang += 0.9f;
+                }
+                q.x = Mathf.Clamp(q.x, 0.08f, 0.92f); q.y = Mathf.Clamp(q.y, 0.12f, 0.86f);
+                r[k] = q; p = q;
+            }
+            var pts = new Vector2[NodesPerAct + 1];
+            pts[0] = start;
+            for (int i = 0; i < NodesPerAct; i++) pts[i + 1] = Along(start, r, i);
+            float gap = float.MaxValue;
+            for (int i = 0; i < pts.Length; i++)
+                for (int j = i + 1; j < pts.Length; j++)
+                    gap = Mathf.Min(gap, Vector2.Distance(new Vector2(pts[i].x * 1.78f, pts[i].y), new Vector2(pts[j].x * 1.78f, pts[j].y)));
+            if (gap > best) { best = gap; w = r; }
+        }
+        genRoutes[c * 1000 + a] = w;
+        return w;
+    }
+
+    // where the road of an act begins: the campaign start or the previous act's end
+    public static Vector2 ActStart(int c, int a)
+    {
+        if (a == 0) return Campaigns[c].start;
+        Vector2[] w = Route(c, a - 1);
+        return w[w.Length - 1];
     }
 
     public static StoryNode Node(int c, int idx) { return Campaigns[c].acts[idx / NodesPerAct].nodes[idx % NodesPerAct]; }
@@ -578,10 +661,13 @@ public static class Story
     // position of a node on the world map (0..1): the act's fights are spread evenly along its road
     public static Vector2 NodePos(int c, int idx)
     {
-        Campaign cp = Campaigns[c];
-        int a = idx / NodesPerAct, i = idx % NodesPerAct;
-        Vector2[] w = cp.route[a];
-        Vector2 prev = a == 0 ? cp.start : cp.route[a - 1][cp.route[a - 1].Length - 1];
+        int a = idx / NodesPerAct;
+        return Along(ActStart(c, a), Route(c, a), idx % NodesPerAct);
+    }
+
+    // the i-th fight of an act on a road that starts at prev and passes the waypoints w
+    static Vector2 Along(Vector2 prev, Vector2[] w, int i)
+    {
         const float aspect = 1.78f;   // the map is wide: measure distances as they look on screen
         float total = 0f;
         Vector2 p = prev;

@@ -5,17 +5,18 @@ using UnityEngine;
 public partial class GameMain
 {
     StoryNode storyNode;              // non-null while a story fight is running
-    int storyC, storyIdx, markerAt = -1, dialogIdx, demoStoryProg = -1;
+    int storyC, storyIdx, markerAt = -1, dialogIdx, demoStoryProg = -1, mapAct;
+    static readonly string[] Roman = { "I", "II", "III", "IV", "V" };
     int winsNeeded = 2, enemyLevel;
     bool storyReplay;                 // the finished fight had been won before: it pays a quarter
 
     // story rewards: a fight of each act pays this; the act's boss x5, a mid-act boss x3, the last boss of a campaign x10
-    static readonly long[] ActReward = { 6000, 15000, 35000, 80000, 180000 };
+    // a fight of act a pays 5 000 + 3 500 x a; the act's boss x5, a mid-act boss x3, the boss of a book x10, the last boss of the saga x20
     static long StoryReward(int idx, bool boss)
     {
         int act = idx / Story.NodesPerAct;
-        long r = ActReward[act];
-        if (boss) r *= !Story.ActEnd(idx) ? 3 : act == Story.Acts - 1 ? 10 : 5;
+        long r = 5000L + 3500L * act;
+        if (boss) r *= !Story.ActEnd(idx) ? 3 : act == Story.Acts - 1 ? 20 : Story.BookEnd(idx) ? 10 : 5;
         return r;
     }
     string enemyName = "";
@@ -67,6 +68,7 @@ public partial class GameMain
         dialogOpen = false;
         travelT = -1f;
         markerAt = Mathf.Min(StoryProgress(c), Story.Total) - 1;
+        mapAct = Mathf.Min(StoryProgress(c), Story.Total - 1) / Story.NodesPerAct;
     }
 
     void BackToMap()
@@ -261,9 +263,16 @@ public partial class GameMain
         GUI.DrawTexture(new UnityEngine.Rect(mx, my, mw, mh), mapTex);
         System.Func<Vector2, Vector2> M = n => new Vector2(mx + n.x * mw, my + n.y * mh);
 
-        // the road: dotted, walked part in gold
-        Vector2 prev = M(cp.start);
-        for (int i = 0; i < Story.Total; i++)
+        // the map shows one act at a time; the acts already walked are a faint trail of small dots
+        int progAct = Mathf.Min(prog, Story.Total - 1) / Story.NodesPerAct;
+        mapAct = Mathf.Clamp(mapAct, 0, progAct);
+        int a0 = mapAct * Story.NodesPerAct;
+        for (int i = 0; i < a0; i++) Dot(M(Story.NodePos(storyC, i)), 3.2f, new Color(0.3f, 0.22f, 0.15f, 0.45f));
+
+        // the road of this act: dotted, walked part in gold
+        Vector2 sp = M(Story.ActStart(storyC, mapAct));
+        Vector2 prev = sp;
+        for (int i = a0; i < a0 + Story.NodesPerAct; i++)
         {
             Vector2 p = M(Story.NodePos(storyC, i));
             float len = Vector2.Distance(prev, p);
@@ -271,14 +280,13 @@ public partial class GameMain
                 Dot(Vector2.Lerp(prev, p, d / len), 2.6f, i < prog ? new Color(0.85f, 0.65f, 0.15f) : new Color(0.3f, 0.22f, 0.15f, 0.7f));
             prev = p;
         }
-        Vector2 sp = M(cp.start);
         Dot(sp, 11f, new Color(0.15f, 0.1f, 0.08f));
-        Dot(sp, 8f, Db.FactionColor(cp.faction));
+        Dot(sp, 8f, mapAct == 0 ? Db.FactionColor(cp.faction) : new Color(0.85f, 0.65f, 0.15f));
 
         // everything that labels must not cover
         var taken = new List<UnityEngine.Rect>();
         taken.Add(new UnityEngine.Rect(sp.x - 12, sp.y - 12, 24, 24));
-        for (int i = 0; i < Story.Total; i++)
+        for (int i = a0; i < a0 + Story.NodesPerAct; i++)
         {
             Vector2 p = M(Story.NodePos(storyC, i));
             float r = Story.Node(storyC, i).boss ? 22f : 16f;
@@ -288,7 +296,7 @@ public partial class GameMain
         var tiny = new GUIStyle(GUI.skin.label) { fontSize = 12, alignment = TextAnchor.UpperCenter, richText = true, wordWrap = false };
         float pulse = 0.5f + 0.5f * Mathf.Sin(Time.unscaledTime * 5f);
         bool idle = travelT < 0f && !dialogOpen;
-        for (int i = 0; i < Story.Total; i++)
+        for (int i = a0; i < a0 + Story.NodesPerAct; i++)
         {
             StoryNode n = Story.Node(storyC, i);
             Vector2 p = M(Story.NodePos(storyC, i));
@@ -300,9 +308,9 @@ public partial class GameMain
             if (next) Dot(p, r + 6f + pulse * 4f, new Color(1f, 0.9f, 0.4f, 0.35f));
             if (n.boss || next)
             {
-                string t = (n.boss ? (locked ? "<color=#5a4a3a><b>БОСС</b></color>  " : "<color=#8a1010><b>БОСС</b></color>  ") : "")
-                         + "<color=#2a1d12>" + (next || done ? n.title : "???") + "</color>";
-                Tag(new Vector2(p.x, p.y + r + 4f), t, tiny, taken);
+            string t = (n.boss ? (locked ? "<color=#5a4a3a><b>БОСС</b></color>  " : "<color=#8a1010><b>БОСС</b></color>  ") : "")
+                     + "<color=#2a1d12>" + (next || done ? n.title : "???") + "</color>";
+            Tag(new Vector2(p.x, p.y + r + 4f), t, tiny, taken);
             }
             if (!locked && idle && GUI.Button(new UnityEngine.Rect(p.x - r - 5, p.y - r - 5, r * 2 + 10, r * 2 + 10), GUIContent.none, GUIStyle.none))
             {
@@ -313,15 +321,18 @@ public partial class GameMain
             }
         }
 
-        // the hero: a pin standing above the node
-        Vector2 mk = travelT >= 0f ? Vector2.Lerp(markerFrom, markerTo, Mathf.SmoothStep(0f, 1f, travelT)) : MarkerNorm(markerAt);
-        Vector2 foot = M(mk);
-        Vector2 mp = foot + new Vector2(0f, -34f - (travelT >= 0f ? Mathf.Abs(Mathf.Sin(travelT * 14f)) * 6f : 0f));
-        Rect(mp.x - 1.5f, mp.y, 3f, foot.y - mp.y - 8f, new Color(0.1f, 0.08f, 0.05f));
-        Dot(mp, 12f, new Color(0.1f, 0.08f, 0.05f));
-        Dot(mp, 9f, new Color(1f, 0.85f, 0.25f));
-        GUI.Label(new UnityEngine.Rect(mp.x - 30, mp.y - 7, 60, 16), "<b><color=#1a1208>ТЫ</color></b>", new GUIStyle(tiny) { fontSize = 10 });
-        taken.Add(new UnityEngine.Rect(mp.x - 14, mp.y - 14, 28, foot.y - mp.y + 14));
+        // the hero: a pin standing above the node (only while it stands on the shown act's road)
+        if (travelT >= 0f || (markerAt >= a0 - 1 && markerAt < a0 + Story.NodesPerAct))
+        {
+            Vector2 mk = travelT >= 0f ? Vector2.Lerp(markerFrom, markerTo, Mathf.SmoothStep(0f, 1f, travelT)) : MarkerNorm(markerAt);
+            Vector2 foot = M(mk);
+            Vector2 mp = foot + new Vector2(0f, -34f - (travelT >= 0f ? Mathf.Abs(Mathf.Sin(travelT * 14f)) * 6f : 0f));
+            Rect(mp.x - 1.5f, mp.y, 3f, foot.y - mp.y - 8f, new Color(0.1f, 0.08f, 0.05f));
+            Dot(mp, 12f, new Color(0.1f, 0.08f, 0.05f));
+            Dot(mp, 9f, new Color(1f, 0.85f, 0.25f));
+            GUI.Label(new UnityEngine.Rect(mp.x - 30, mp.y - 7, 60, 16), "<b><color=#1a1208>ТЫ</color></b>", new GUIStyle(tiny) { fontSize = 10 });
+            taken.Add(new UnityEngine.Rect(mp.x - 14, mp.y - 14, 28, foot.y - mp.y + 14));
+        }
 
         // region names go wherever there is room for them
         var regionSt = new GUIStyle(GUI.skin.label) { fontSize = 15, alignment = TextAnchor.MiddleCenter, fontStyle = FontStyle.Bold, richText = true, wordWrap = false };
@@ -346,14 +357,21 @@ public partial class GameMain
             taken.Add(best);
         }
 
-        // top bar
-        int act = Mathf.Min(prog, Story.Total - 1) / Story.NodesPerAct;
-        GUI.Label(new UnityEngine.Rect(mx, 10, mw - 340, 40), "<b><color=#" + Hex(cp.faction) + ">" + cp.title + "</color></b>   ·   Акт " + (act + 1) + ": " + cp.acts[act].title + "   ·   пройдено " + prog + "/" + Story.Total, new GUIStyle(mid) { alignment = TextAnchor.MiddleLeft, richText = true, wordWrap = false, fontSize = 19 });
+        // top bar: campaign, book, act; arrows page through the acts already reached
+        GUI.Label(new UnityEngine.Rect(mx, 10, mw - 340, 40), "<b><color=#" + Hex(cp.faction) + ">" + cp.title + "</color></b>   ·   Книга " + Roman[Story.BookOf(mapAct)] + ": " + Story.BookName[Story.BookOf(mapAct)] + "   ·   пройдено " + prog + "/" + Story.Total, new GUIStyle(mid) { alignment = TextAnchor.MiddleLeft, richText = true, wordWrap = false, fontSize = 19 });
         if (GUI.Button(new UnityEngine.Rect(mx + mw - 330, 12, 160, 36), "Кампании")) OpenStory();
         if (GUI.Button(new UnityEngine.Rect(mx + mw - 160, 12, 160, 36), "В меню")) ShowMenu();
-        GUI.Label(new UnityEngine.Rect(mx, 650, mw, 30), prog >= Story.Total
-            ? "<color=#ffd040><b>КАМПАНИЯ ПРОЙДЕНА!</b></color>  Пройденные бои можно переиграть."
-            : "Нажми на мигающую точку, чтобы идти дальше. Пройденные бои можно переиграть.", new GUIStyle(GUI.skin.label) { alignment = TextAnchor.MiddleCenter, richText = true, fontSize = 15 });
+
+        var actSt = new GUIStyle(GUI.skin.label) { alignment = TextAnchor.MiddleCenter, richText = true, fontSize = 17, wordWrap = false };
+        bool canNav = travelT < 0f && !dialogOpen;
+        GUI.enabled = canNav && mapAct > 0;
+        if (GUI.Button(new UnityEngine.Rect(mx, 648, 150, 34), "◀ Пред. акт")) mapAct--;
+        GUI.enabled = canNav && mapAct < progAct;
+        if (GUI.Button(new UnityEngine.Rect(mx + mw - 150, 648, 150, 34), "След. акт ▶")) mapAct++;
+        GUI.enabled = true;
+        string actLine = "<b>Акт " + (mapAct + 1) + " из " + Story.Acts + ": " + cp.acts[mapAct].title + "</b>";
+        GUI.Label(new UnityEngine.Rect(mx + 160, 646, mw - 320, 22), prog >= Story.Total ? actLine + "   <color=#ffd040><b>КАМПАНИЯ ПРОЙДЕНА!</b></color>" : actLine, actSt);
+        GUI.Label(new UnityEngine.Rect(mx + 160, 668, mw - 320, 20), mapAct < progAct ? "акт пройден — бои можно переиграть" : "нажми на мигающую точку, чтобы идти дальше", new GUIStyle(actSt) { fontSize = 13 });
 
         if (dialogOpen) StoryDialog(vw, cp);
     }
@@ -526,7 +544,7 @@ public partial class GameMain
     void CampaignSelect(float vw, GUIStyle big, GUIStyle mid)
     {
         GUI.Label(new UnityEngine.Rect(0, 24, vw, 70), "СЮЖЕТ", big);
-        GUI.Label(new UnityEngine.Rect(0, 90, vw, 30), "Выбери, за какую фракцию пройти историю. У каждой своя дорога, " + Story.Acts + " актов и " + (Story.Acts + 1) + " боссов.", mid);
+        GUI.Label(new UnityEngine.Rect(0, 90, vw, 30), "Выбери, за какую фракцию пройти сагу: " + Story.Books + " книг, " + Story.Acts + " актов и " + Story.Total + " боёв в каждой кампании.", mid);
         int nc = Story.Campaigns.Length;
         float gap = 20f, cw = Mathf.Min(320f, (vw - 60f - gap * (nc - 1)) / nc), x0 = vw / 2f - (cw * nc + gap * (nc - 1)) / 2f;
         var body = new GUIStyle(GUI.skin.label) { fontSize = 14, wordWrap = true, richText = true };
@@ -544,8 +562,11 @@ public partial class GameMain
             GUI.Label(new UnityEngine.Rect(x + 16, y + 216, cw - 32, 22), "<color=#a09070>Спутник: " + cp.ally + "</color>", body);
             int prog = Mathf.Min(StoryProgress(c), Story.Total);
             string acts = "";
-            for (int a = 0; a < Story.Acts; a++)
-                acts += (prog >= (a + 1) * Story.NodesPerAct ? "<color=#ffd040>[+]</color> " : prog >= a * Story.NodesPerAct ? "<color=#ffffff>[>]</color> " : "<color=#666666>[ ]</color> ") + (a + 1) + ". " + cp.acts[a].title + "\n";
+            int perBook = Story.NodesPerAct * Story.ActsPerBook;
+            for (int b = 0; b < Story.Books; b++)
+                acts += (prog >= (b + 1) * perBook ? "<color=#ffd040>[+]</color> " : prog >= b * perBook ? "<color=#ffffff>[>]</color> " : "<color=#666666>[ ]</color> ") + "Книга " + Roman[b] + ". " + Story.BookName[b] + "\n";
+            int curAct = Mathf.Min(prog, Story.Total - 1) / Story.NodesPerAct;
+            acts += "<color=#a09070>Акт " + (curAct + 1) + ": " + cp.acts[curAct].title + "</color>";
             GUI.Label(new UnityEngine.Rect(x + 16, y + 250, cw - 32, 110), acts, body);
             Rect(x + 16, y + 368, cw - 32, 8, new Color(0.2f, 0.2f, 0.2f));
             Rect(x + 16, y + 368, (cw - 32) * prog / Story.Total, 8, fc);
@@ -561,7 +582,8 @@ public partial class GameMain
         int a = storyIdx / Story.NodesPerAct;
         Rect(0, 0, vw, 720, new Color(0f, 0f, 0f, 0.6f));
         string title = !won ? "<color=#ff6060>ПОРАЖЕНИЕ</color>"
-                     : storyNode.boss && Story.ActEnd(storyIdx) ? (a == Story.Acts - 1 ? "<color=#ffd040>КАМПАНИЯ ПРОЙДЕНА</color>" : "<color=#ffd040>АКТ " + (a + 1) + " ПРОЙДЕН</color>")
+                     : storyNode.boss && Story.ActEnd(storyIdx) ? (a == Story.Acts - 1 ? "<color=#ffd040>КАМПАНИЯ ПРОЙДЕНА</color>"
+                         : Story.BookEnd(storyIdx) ? "<color=#ffd040>КНИГА " + Roman[Story.BookOf(a)] + " ПРОЙДЕНА</color>" : "<color=#ffd040>АКТ " + (a + 1) + " ПРОЙДЕН</color>")
                      : "<color=#60ff80>ПОБЕДА</color>";
         GUI.Label(new UnityEngine.Rect(0, 40, vw, 90), title, big);
         GUI.Label(new UnityEngine.Rect(0, 124, vw, 34), "Раунды " + pWins + " : " + eWins + "   ·   +" + lastReward.ToString("N0") + " монет" + (storyReplay && won ? "  (повтор — 25%)" : ""), mid);
